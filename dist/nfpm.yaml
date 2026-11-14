@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 The Kleinia Authors
+#
+# RPM packaging declaration. Inputs come only from whitelisted skeleton dirs:
+# ./build-out/ (built by `just build`), dist/systemd/ and packaging/.
+# Minimal for now: scx_agent + activation assets. The upstream scx subset and
+# iox/cax binaries come from the policies OCI artifact, not this RPM.
+name: kleinia-sched-policy
+arch: amd64
+platform: linux
+version: "{{PKG_VERSION}}"
+section: admin
+priority: optional
+maintainer: The Kleinia Authors <release@kleinia.io>
+description: |
+  Kleinia kernel-side scheduling policy sources and packaging: the
+  agent-aware sched_ext scheduler (scx_agent) plus image integration
+  assets (systemd unit, preset, /etc/default template) for preinstalled
+  but NOT enabled sched_ext / iosched_ext / cache_ext policies.
+homepage: https://kleinia.io
+license: GPL-2.0
+contents:
+  - src: build-out/scx_agent
+    dst: /usr/bin/scx_agent
+  - src: dist/systemd/scx.service
+    dst: /usr/lib/systemd/system/scx.service
+  - src: packaging/units/50-kleinia-policies.preset
+    dst: /usr/lib/systemd/system-preset/50-kleinia-policies.preset
+  - src: packaging/default-scx
+    dst: /etc/default/scx
+    type: config|noreplace

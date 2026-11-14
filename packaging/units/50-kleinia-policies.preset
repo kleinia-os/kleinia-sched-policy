@@ -1,0 +1,6 @@
+# Kleinia policy preset: preinstalled but NOT active by default.
+# Rationale: Bazzite/Fedora/openSUSE consensus — sched_ext
+# policies are opt-in; kernel falls back to fair class on any failure, but
+# desktop regressions from exotic schedulers are real.
+# Users opt in via: systemctl enable --now scx  (after setting /etc/default/scx)
+disable scx.service

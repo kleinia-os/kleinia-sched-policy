@@ -1,0 +1,4 @@
+# Kleinia preset default for scx.service (preinstalled, NOT enabled).
+# Effective only after: systemctl enable --now scx
+SCX_SCHEDULER=scx_bpfland
+SCX_FLAGS=

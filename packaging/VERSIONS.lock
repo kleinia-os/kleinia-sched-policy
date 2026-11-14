@@ -1,0 +1,27 @@
+# Pinned sources for the policies artifact.
+# Bump policy: scx (upstream, CO-RE decoupled) bumps independently;
+# iox/cax are bound to kernel KVER and MUST be rebuilt when kernel-bits change.
+
+[scx-upstream]
+repo    = https://github.com/sched-ext/scx
+ref     = v1.1.4            # 2026-10-15, rust>=1.91, clang>=18, headers synced for-7.4
+subset  = scx_bpfland scx_eevdf scx_cosmos scx_lavd
+note    = v1.1.4 has no scxcli/scxtui/catalog.json (post-tag tooling); opt-in is /etc/default/scx + systemctl; upstream template default scx_cosmos, Kleinia default scx_bpfland
+
+[scx-agent]
+source  = in-tree scx_agent/
+note    = agent-aware sched_ext scheduler; depends on kernel agent-identity patch + kleinia vmlinux.h (committed in-tree); build via `just build`; sibling schedmgr (desktop policy manager, v2 spawn model) lives in its own repository and follows the same binary-as-interface delivery form
+
+[iox-cax-policies]
+repo    = https://github.com/Sunny0Yang/iosched_ext
+branch  = CPIPC
+commit  = aeb8254a7        # "feat: extract standalone policy loaders with scx-style cli" (orphan, single commit)
+patches = patches/iosched-ext-cpipc-kleinia-7.2.11-compat.patch  # typedef iter_fn collision + memdesc_flags_t cast vs 7.2.11 BTF
+license = MISSING          # BLOCKER: no LICENSE file in repo — resolve before shipping in image
+artifacts = iox_fifo iox_prio iox_none iox_mq_deadline iox_kyber iox_bfq iox_wedf iox_sp_edf iox_merge \
+            cax_fifo cax_mru cax_mglru cax_lhd cax_sampling cax_get_scan cax_s3fifo
+
+[kernel-bits]
+kver    = 7.2.11-kleinia
+source  = Kleinia kernel workspace for kver, via its kartifact.sh
+needs   = patched libbpf.a (kernel-bits may carry it; otherwise build it in the kernel tree: make -C <kernel-tree>/tools/lib/bpf — build-io.sh falls back to that)

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 The Kleinia Authors
+
+# external repo snapshots (shallow clones), never tracked
+/upstream/
+
+# build outputs
+*.o
+*.a
+build-out/
+
+# in-tree make in scx_agent/ would produce these next to tracked sources
+# (scx_agent.bpf.skel.h IS tracked — never run `make clean` there, it
+# would delete it; use the out-of-tree `just build` instead)
+scx_agent/scx_agent
+scx_agent/scx_agent.bpf.o
+
+# local environment
+.env
+
+# transient rendered nfpm config (just package)
+.nfpm.rendered.yaml
