@@ -4,8 +4,12 @@
 
 [scx-upstream]
 repo    = https://github.com/sched-ext/scx
-ref     = v1.1.4            # 2026-10-15, rust>=1.91, clang>=18, headers synced for-7.4
-subset  = scx_bpfland scx_eevdf scx_cosmos scx_lavd
+ref     = v1.1.4            # 2026-10-15, rust>=1.91; clang>=18 upstream, subset needs clang>=22 (cid-form members), headers synced for-7.4
+commit  = e7b3a219617472cf78880ac424714e52c932db61   # peeled tag target; builds assert checkout HEAD equals this
+# SchedMgr menu tiers (t1 desktop / t2 hardware-workload / t3 experimental opt-in):
+#   t1: bpfland lavd cosmos eevdf flash cake | t2: p2dq rusty beerland pandemonium | t3: mlfq flow
+subset  = scx_bpfland scx_lavd scx_cosmos scx_eevdf scx_flash scx_cake \
+          scx_p2dq scx_rusty scx_beerland scx_pandemonium scx_mlfq scx_flow
 note    = v1.1.4 has no scxcli/scxtui/catalog.json (post-tag tooling); opt-in is /etc/default/scx + systemctl; upstream template default scx_cosmos, Kleinia default scx_bpfland
 
 [scx-agent]
@@ -13,11 +17,8 @@ source  = in-tree scx_agent/
 note    = agent-aware sched_ext scheduler; depends on kernel agent-identity patch + kleinia vmlinux.h (committed in-tree); build via `just build`; sibling schedmgr (desktop policy manager, v2 spawn model) lives in its own repository and follows the same binary-as-interface delivery form
 
 [iox-cax-policies]
-repo    = https://github.com/Sunny0Yang/iosched_ext
-branch  = CPIPC
-commit  = aeb8254a7        # "feat: extract standalone policy loaders with scx-style cli" (orphan, single commit)
-patches = patches/iosched-ext-cpipc-kleinia-7.2.11-compat.patch  # typedef iter_fn collision + memdesc_flags_t cast vs 7.2.11 BTF
-license = MISSING          # BLOCKER: no LICENSE file in repo — resolve before shipping in image
+source  = in-tree loaders/
+note    = iox (iosched_ext) and cax (cache_ext) policy loaders maintained in this repo; the cgroup attach contract only accepts the root cgroup or cgroups named cache_ext*; build via packaging/build-io.sh against kernel-bits
 artifacts = iox_fifo iox_prio iox_none iox_mq_deadline iox_kyber iox_bfq iox_wedf iox_sp_edf iox_merge \
             cax_fifo cax_mru cax_mglru cax_lhd cax_sampling cax_get_scan cax_s3fifo
 

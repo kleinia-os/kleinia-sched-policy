@@ -1,0 +1,10 @@
+/build/
+/**/build/
+cmake-build-*/
+*.o
+*.bpf.o
+*.skel.h
+*.skel/
+generated/
+.cache/
+compile_commands.json

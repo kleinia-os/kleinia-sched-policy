@@ -1,28 +1,23 @@
 # SPDX-License-Identifier: GPL-2.0
 # Copyright (c) 2026 The Kleinia Authors
 #
-# OCI packaging for kleinia-sched-policy: multi-stage build embedding the
-# nfpm-built RPM into a Fedora 44 runtime image.
-#   just image  ->  localhost/kleinia/kleinia-sched-policy:<version> (local container store)
+# OCI packaging for kleinia-sched-policy. RPMs are built on the host (the
+# policies payload needs kernel-bits + the pinned rust/clang toolchain,
+# neither of which exists inside a plain Fedora container) and enter
+# through the build context (see .containerignore):
+#   runtime (default)   fedora:44 + libbpf + every RPM in build-out/
+#   artifacts           FROM scratch carrying /rpms/*.rpm — the artifact
+#                       consumed by the kleinia assembly repo (artifacts.yml)
+#   just image             -> localhost/kleinia/kleinia-sched-policy:<version>
+#   just policies-artifact -> localhost/kleinia/kleinia-policies:rpm
 
 ARG FEDORA_VERSION=44
-FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS builder
-RUN dnf -y install make gcc pkg-config curl tar git clang libbpf-devel bpftool \
- && dnf clean all
-ARG JUST_VERSION=1.59.0
-ARG NFPM_VERSION=2.49.0
-RUN curl -fsSL -o /tmp/just.tgz \
-      https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz \
- && tar -xzf /tmp/just.tgz -C /usr/local/bin just \
- && curl -fsSL -o /tmp/nfpm.tgz \
-      https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz \
- && tar -xzf /tmp/nfpm.tgz -C /usr/local/bin nfpm
-WORKDIR /src
-COPY . .
-RUN just package
-
-FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION}
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS runtime
+# the scx loaders dynamically link libbpf; iox/cax loaders are static ELF
 RUN dnf -y install libbpf && dnf clean all
-COPY --from=builder /src/build-out/*.rpm /tmp/
+COPY build-out/*.rpm /tmp/
 RUN rpm -Uvh /tmp/*.rpm && rm -f /tmp/*.rpm
 ENTRYPOINT ["/usr/bin/scx_agent"]
+
+FROM scratch AS artifacts
+COPY build-out/*.rpm /rpms/

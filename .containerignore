@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: GPL-2.0
 # Copyright (c) 2026 The Kleinia Authors
 #
-# Keep the OCI build context hermetic: host build outputs (stale RPMs, the
-# out-of-tree build dir) and the /upstream snapshot clones must not leak into
-# the image; scx_agent is always rebuilt from tracked sources in the builder.
-# .git is intentionally NOT ignored: `just package` renders its version
-# from `git describe` inside the container.
-/build-out/
+# Keep the OCI build context hermetic: build intermediates must not leak
+# into the image, while the RPM payloads in build-out/ ARE the delivery
+# interface and deliberately stay in the context (see dist/Containerfile;
+# versions are rendered host-side by `just package`, so .git is excluded).
+/build-out/scx-agent-build/
+/build-out/policies-work/
+/build-out/stage/
+/build-out/kernel-bits/
 /upstream/
-.nfpm.rendered.yaml
 .env
+.nfpm.rendered.yaml
+.nfpm-policies.rendered.yaml
+/.git/

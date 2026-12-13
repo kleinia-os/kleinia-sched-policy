@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0
 # Copyright (c) 2026 The Kleinia Authors
 #
-# Unified build interface: just build / test / package.
+# Unified build interface: just build / test / package / policies / image.
 # All build artifacts land in ./build-out/ (gitignored).
 #
 # Toolchain: clang, gcc, bpftool, libbpf dev headers (pkg-config libbpf),
-# plus just/nfpm for packaging.
+# plus just/nfpm for packaging; `just policies` additionally needs the
+# rust (>=1.91) and clang >=22 toolchain plus a kernel-bits checkout.
 
 default: build
 
@@ -31,7 +32,7 @@ build:
 test: build
     #!/usr/bin/env bash
     set -euo pipefail
-    bash -n packaging/build-scx.sh packaging/build-io.sh
+    bash -n packaging/build-scx.sh packaging/build-io.sh packaging/build-policies.sh scripts/push.sh
     ./build-out/scx_agent -h >/dev/null
     echo "test: OK (script syntax + scx_agent -h smoke)"
 
@@ -42,9 +43,31 @@ package: build
     nfpm pkg -f .nfpm.rendered.yaml -p rpm -t build-out/
     rm -f .nfpm.rendered.yaml
 
-# Build the OCI image (embeds the RPM via dist/Containerfile) into the local store
-image:
-    podman build -f dist/Containerfile -t localhost/kleinia/kleinia-sched-policy:{{version}} .
+# Full policies payload against the pinned inputs (VERSIONS.lock): scx
+# subset + iox/cax loaders + scx_agent, staged into build-out/stage and
+# packed as the kleinia-policies RPM. kernel-bits comes from kartifact.sh
+# staging or the kernel-devel artifact's /usr/src/kleinia-kernel-bits
+# (vmlinux.h + libbpf/ + kver stamp).
+policies kernel-bits: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ -d "{{kernel-bits}}" ] || { echo "policies: kernel-bits dir not found: {{kernel-bits}}"; exit 1; }
+    bash packaging/build-policies.sh "{{kernel-bits}}"
+
+# RPM-carrier artifact image (org-wide rpm-in-oci layout): carries every
+# RPM in build-out/ (base package + policies payload) for the kleinia
+# assembly repo's artifacts.yml
+policies-artifact kernel-bits:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just package
+    just policies "{{kernel-bits}}"
+    podman build -q --target artifacts -f dist/Containerfile -t localhost/kleinia/kleinia-policies:rpm .
+
+# Runnable demo image: Fedora + libbpf + every RPM in build-out/ (run
+# `just policies <kernel-bits>` first to include the policies payload)
+image: package
+    podman build --target runtime -f dist/Containerfile -t localhost/kleinia/kleinia-sched-policy:{{version}} .
 
 clean:
     rm -rf build-out

@@ -1,15 +1,25 @@
-# CI: unified build interface + secret scan (self-hosted minimal workflow).
+# CI: unified build interface + secret scan on GitHub's free hosted runners;
+# main also publishes the RPM-carrier artifact image to the org registry
+# ($KLN_REGISTRY contract, default ghcr.io/<owner>).
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write   # publish the artifact image with the workflow token
+
+env:
+  KLN_REGISTRY: ${{ vars.KLN_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
 
 jobs:
   build-test-package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install just + nfpm
         run: |
           set -eu
@@ -17,19 +27,69 @@ jobs:
           tar -xzf just.tgz just && sudo install -m 0755 just /usr/local/bin/just
           curl -fsSL -o nfpm.tgz https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz
           tar -xzf nfpm.tgz nfpm && sudo install -m 0755 nfpm /usr/local/bin/nfpm
-      - name: Install build deps (BPF toolchain)
-        run: sudo apt-get update && sudo apt-get install -y clang libbpf-dev bpftool pkg-config
-      - name: just build
-        run: just build
+      - name: Install build dependencies
+        # clang-22: the scx subset's cid-form members need clang >= 22 for
+        # the BPF side; ubuntu's stock clang is older. rustup ships a
+        # current stable rustc (lock requires >= 1.91).
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y cmake bpftool libbpf-dev libelf-dev zlib1g-dev libzstd-dev pkg-config
+          curl -fsSL https://apt.llvm.org/llvm.sh | sudo bash -s -- 22
+          sudo ln -sf /usr/bin/clang-22 /usr/local/bin/clang
+          clang --version | head -1
+          rustc --version
+      - name: Stage kernel-bits from the kernel-devel artifact
+        # the bits carry vmlinux.h + patched libbpf (archive, headers) + the
+        # kver stamp; VERSIONS.lock pins the kernel version
+        run: |
+          set -euo pipefail
+          source packaging/lock.sh
+          KVER="$(lock_get kernel-bits kver)"
+          podman pull "$KLN_REGISTRY/kleinia-kernel-devel:$KVER"
+          cid="$(podman create "$KLN_REGISTRY/kleinia-kernel-devel:$KVER")"
+          mkdir -p build-out
+          podman cp "$cid":/usr/src/kleinia-kernel-bits build-out/kernel-bits
+          podman rm "$cid" >/dev/null
+          [ "$(cat build-out/kernel-bits/kver)" = "$KVER" ]
+      - name: just policies (scx subset + iox/cax loaders + kleinia-policies RPM)
+        run: just policies build-out/kernel-bits
+      - name: Smoke every shipped loader (--help prints usage)
+        # judged by the printed usage, not the exit code: scx_lavd and
+        # scx_p2dq print full help but exit 255 upstream
+        run: |
+          set -euo pipefail
+          fail=0
+          for b in build-out/stage/usr/bin/*; do
+            out="$(timeout 20 "$b" --help 2>&1 || true)"
+            case "$out" in
+              *Usage:*) ;;
+              *) echo "SMOKE FAIL: $b"; fail=1 ;;
+            esac
+          done
+          [ "$fail" = 0 ]
       - name: just test
         run: just test
-      - name: just package
-        run: just package
+      - name: Build RPM-carrier OCI artifact image
+        # ubuntu-latest preinstalls podman (same assumption as kleinia-schedmgr)
+        run: just policies-artifact build-out/kernel-bits
+      - name: Push artifact image
+        env:
+          KLN_REGISTRY_USER: ${{ secrets.KLN_REGISTRY_USER }}
+          KLN_REGISTRY_PASSWORD: ${{ secrets.KLN_REGISTRY_PASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/push.sh
+      - name: Upload RPMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpms
+          path: build-out/*.rpm
+          if-no-files-found: error
 
   gitleaks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Install gitleaks

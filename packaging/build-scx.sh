@@ -1,30 +1,38 @@
 #!/usr/bin/env bash
-# Build upstream sched-ext/scx subset (see VERSIONS.lock) with vendored deps
-# for offline/reproducible image builds. CO-RE: build-host kernel irrelevant.
-#
-# Usage: build-scx.sh <work-dir> <out-dir> [tarball]
-#   tarball: optional pre-fetched gh api tarball of the pinned tag
+# Build the upstream sched-ext/scx scheduler subset pinned in VERSIONS.lock
+# ([scx-upstream]: repo/ref/commit/subset). The pin is anchored in the git
+# object model: shallow clone at the tag, HEAD asserted equal to the pinned
+# commit sha (GitHub tag tarballs are regenerated on the fly and are not
+# byte-stable, so they are not used as a pin). Cargo dependencies are
+# vendored into the work dir so the compile itself runs offline and
+# reproducibly. scx is CO-RE: the build-host kernel is irrelevant.
+# Usage: build-scx.sh <work-dir> <out-dir>
+#   work-dir: scratch dir (src checkout + vendored crates; reusable)
+#   out-dir:  receives usr/bin/<scheduler> for each subset member
 set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/lock.sh"
 
-WORK="${1:?work dir}"
-OUT="${2:?out dir}"
-TARBALL="${3:-}"
-SCX_REF="v1.1.4"
-# NOTE: v1.1.4 has NO scxcli/scxtui (post-tag tooling) and NO catalog.json.
-# Optional debugging TUI available as `scxtop` if ever needed.
-SUBSET=(scx_bpfland scx_eevdf scx_cosmos scx_lavd)
+WORK="$(realpath -m "${1:?usage: build-scx.sh <work-dir> <out-dir>}")"
+OUT="$(realpath -m "${2:?out dir}")"
+REPO="$(lock_get scx-upstream repo)"
+REF="$(lock_get scx-upstream ref)"
+COMMIT="$(lock_get scx-upstream commit)"
+read -ra SUBSET <<<"$(lock_get scx-upstream subset)"
+[ "${#SUBSET[@]}" -gt 0 ] || { echo "FATAL: empty scx subset in VERSIONS.lock"; exit 1; }
 
 mkdir -p "$WORK" && cd "$WORK"
-if [ -n "$TARBALL" ]; then
-  mkdir -p src && tar -xzf "$TARBALL" -C src --strip-components=1
+if [ -d src/.git ] && [ "$(git -C src rev-parse HEAD)" = "$COMMIT" ]; then
+  echo "== reusing verified scx checkout at $COMMIT =="
 else
-  mkdir -p src
-  gh api "repos/sched-ext/scx/tarball/refs/tags/$SCX_REF" > scx.tar.gz
-  tar -xzf scx.tar.gz -C src --strip-components=1
+  rm -rf src
+  git clone --quiet --depth 1 --branch "$REF" "$REPO" src
+  GOT="$(git -C src rev-parse HEAD)"
+  [ "$GOT" = "$COMMIT" ] || { echo "FATAL: scx $REF is at $GOT, lock pins $COMMIT (tag moved? bump VERSIONS.lock)"; exit 1; }
 fi
 cd src
 
-# offline vendor
+# vendored crates -> offline, reproducible dependency set
 cargo vendor ../vendor > /dev/null
 mkdir -p .cargo
 cat > .cargo/config.toml <<'EOF'
@@ -38,6 +46,8 @@ cargo build --offline --release $(printf ' -p %s' "${SUBSET[@]}")
 
 install -d "$OUT/usr/bin"
 for b in "${SUBSET[@]}"; do
+  [ -f "target/release/$b" ] || { echo "FATAL: $b did not build (removed upstream? review the subset in VERSIONS.lock)"; exit 1; }
+  strip "target/release/$b"
   install -m0755 "target/release/$b" "$OUT/usr/bin/"
 done
-echo "installed: ${SUBSET[*]}"
+echo "== scx installed (${#SUBSET[@]}): ${SUBSET[*]} =="

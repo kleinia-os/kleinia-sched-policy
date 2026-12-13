@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 The Kleinia Authors
+#
+# RPM packaging declaration for the scheduler-policy payload: the scx
+# subset + iox/cax loaders + provenance manifest, staged by
+# packaging/build-policies.sh into build-out/stage (built by `just
+# policies`). The scx loaders dynamically link libbpf; iox/cax loaders
+# are static ELF.
+name: kleinia-policies
+arch: amd64
+platform: linux
+version: "{{PKG_VERSION}}"
+section: admin
+priority: optional
+maintainer: The Kleinia Authors <release@kleinia.io>
+description: |
+  Scheduler policy payload for KleiniaOS: the pinned upstream sched_ext
+  (scx) scheduler subset, the iosched_ext (iox_*) and cache_ext (cax_*)
+  policy loaders, and the policies manifest recording their pinned
+  sources. Activated opt-in via SchedMgr or scx.service.
+homepage: https://kleinia.io
+license: GPL-2.0
+depends:
+  - libbpf
+contents:
+  - src: build-out/stage/usr/bin/*
+    dst: /usr/bin
+  - src: build-out/stage/usr/share/kleinia/policies.manifest
+    dst: /usr/share/kleinia/policies.manifest
