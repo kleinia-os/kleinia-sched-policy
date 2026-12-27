@@ -6,13 +6,13 @@
 
 [scx-upstream]
 repo    = https://github.com/sched-ext/scx
-ref     = v1.1.4            # 2026-10-15, rust>=1.91; clang>=18 upstream, subset needs clang>=22 (cid-form members), headers synced for-7.4
-commit  = e7b3a219617472cf78880ac424714e52c932db61   # peeled tag target; builds assert checkout HEAD equals this
+ref     = v1.1.5            # 2026-11-24, rust>=1.91; clang>=18 upstream, subset needs clang>=22 (cid-form members), headers synced for-7.4
+commit  = 9e28779f65603bbab06b62392089adc96b9bcc65   # peeled tag target; builds assert checkout HEAD equals this
 # SchedMgr menu tiers (t1 desktop / t2 hardware-workload / t3 experimental opt-in):
 #   t1: bpfland lavd cosmos eevdf flash cake | t2: p2dq rusty beerland pandemonium | t3: mlfq flow
 subset  = scx_bpfland scx_lavd scx_cosmos scx_eevdf scx_flash scx_cake \
           scx_p2dq scx_rusty scx_beerland scx_pandemonium scx_mlfq scx_flow
-note    = v1.1.4 has no scxcli/scxtui/catalog.json (post-tag tooling); opt-in is /etc/default/scx + systemctl; upstream template default scx_cosmos, Kleinia default scx_bpfland
+note    = the tree ships scxcli/scxtui/catalog.json but the subset is compiled member by member and none of that tooling is built or shipped; opt-in is /etc/default/scx + systemctl; upstream template default scx_cosmos, Kleinia default scx_bpfland
 
 [scx-agent]
 source  = in-tree scx_agent/
