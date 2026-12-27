@@ -44,7 +44,13 @@ static void sigint_handler(int sig)
 	exit_req = 1;
 }
 
-static void read_stats(struct scx_agent *skel, __u64 stats[4])
+/* stats map layout (scx_agent.bpf.c, BPF_MAP_TYPE_PERCPU_ARRAY, max_entries 4):
+ * [0] direct-idle selects, [1] SYS enqueues, [2] no-ACB enqueues,
+ * [3] attached-but-non-SYS enqueues. Callers must pass an array of at least
+ * NR_STATS elements; read_stats fills every slot. */
+#define NR_STATS 4
+
+static void read_stats(struct scx_agent *skel, __u64 stats[NR_STATS])
 {
 	static __u64 buf[512];	/* percpu values for one key */
 	int nr_cpus = libbpf_num_possible_cpus();
@@ -54,7 +60,7 @@ static void read_stats(struct scx_agent *skel, __u64 stats[4])
 	if (nr_cpus > 512)
 		nr_cpus = 512;
 
-	for (key = 0; key < 4; key++) {
+	for (key = 0; key < NR_STATS; key++) {
 		stats[key] = 0;
 		if (bpf_map_lookup_elem(bpf_map__fd(skel->maps.stats),
 					&key, buf))
@@ -68,7 +74,7 @@ int main(int argc, char **argv)
 {
 	struct scx_agent *skel;
 	struct bpf_link *link;
-	__u64 stats[3];
+	__u64 stats[NR_STATS];
 	__u32 opt;
 	__u64 charge = 10;
 	int interval = 1;
