@@ -6,17 +6,22 @@
 # (see the kleinia assembly repo): default pushes to ghcr.io/<owner> with
 # the workflow token — a fork publishes to its own namespace; a repo
 # variable points this at an internal registry. Tags: <version>, floating
-# main, and k<KVER> — the payload embeds kernel-ABI-bound iox/cax loaders,
-# so the assembly repo pins the kernel-keyed tag. Without credentials (and
-# outside ghcr/GITHUB_TOKEN) the push is skipped, not failed.
+# main, and k<KVER> where KVER is the kernel-bits kver stamp — the payload
+# embeds kernel-ABI-bound iox/cax loaders, so the assembly repo pins the
+# kernel-keyed tag. Without credentials (and outside ghcr/GITHUB_TOKEN) the
+# push is skipped, not failed.
+#
+# Usage: push.sh <kernel-bits-dir>
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-. "$HERE/packaging/lock.sh"
+. "$HERE/packaging/kernel-bits.sh"
+
+BITS="${1:?usage: push.sh <kernel-bits-dir> (its kver stamp names the k<kver> tag)}"
 
 REG="${KLN_REGISTRY:-ghcr.io/${GITHUB_REPOSITORY_OWNER:-kleinia-os}}"
 IMG="kleinia-policies"
 VER="$(git describe --tags --always 2>/dev/null || echo 0.1.0)"
-KVER="$(lock_get kernel-bits kver)"
+KVER="$(kbits_kver "$BITS")"
 
 opts=()
 case "${REG%%/*}" in ghcr.io) ;; *) opts=(--tls-verify=false) ;; esac

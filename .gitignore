@@ -9,11 +9,12 @@
 *.a
 build-out/
 
-# in-tree make in scx_agent/ would produce these next to tracked sources
-# (scx_agent.bpf.skel.h IS tracked — never run `make clean` there, it
-# would delete it; use the out-of-tree `just build` instead)
+# in-tree make in scx_agent/ would produce these next to tracked sources;
+# the sanctioned entry is the out-of-tree `just build`, which keeps the
+# generated object and skeleton next to the copy in build-out/
 scx_agent/scx_agent
 scx_agent/scx_agent.bpf.o
+scx_agent/scx_agent.bpf.skel.h
 
 # local environment
 .env

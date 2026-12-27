@@ -4,8 +4,8 @@
 # deps).
 #
 # Usage: build-io.sh <kernel-bits-dir> <out-dir> [kernel-tree]
-#   kernel-bits-dir: Kleinia kernel-bits from the kernel workspace's
-#                    kartifact.sh (vmlinux.h [+ libbpf/])
+#   kernel-bits-dir: kernel-devel artifact tree (vmlinux.h + kver stamp
+#                    [+ libbpf/])
 #   kernel-tree:     kleinia kernel tree (UAPI headers for libbpf + patched
 #                    libbpf.a if kernel-bits doesn't carry it yet)
 set -euo pipefail
@@ -14,15 +14,12 @@ OUT="${2:?out dir}"
 KTREE="${3:-}"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/lock.sh"
+. "$HERE/kernel-bits.sh"
 
-# the loaders are bound to this kernel's private iosched_ext/cache_ext ABI:
-# the kernel-bits must be stamped (by kartifact.sh) with the locked kernel
-# version
-KVER_LOCK="$(lock_get kernel-bits kver)"
-[ -f "$BITS/kver" ] || { echo "FATAL: $BITS/kver stamp missing (regenerate kernel-bits via kartifact.sh)"; exit 1; }
-KVER_BITS="$(cat "$BITS/kver")"
-[ "$KVER_BITS" = "$KVER_LOCK" ] || { echo "FATAL: kernel-bits are $KVER_BITS, lock pins $KVER_LOCK"; exit 1; }
+# the loaders are bound to this kernel's private iosched_ext/cache_ext ABI,
+# so the kernel-bits must carry a well-formed kver stamp (the kernel release
+# they were dumped from)
+kbits_kver "$BITS" >/dev/null
 
 VMLINUX_H="$BITS/vmlinux.h"
 grep -q 'struct iosched_ext_ops' "$VMLINUX_H" || { echo "kernel-bits vmlinux.h lacks iosched_ext_ops (wrong kernel?)"; exit 1; }

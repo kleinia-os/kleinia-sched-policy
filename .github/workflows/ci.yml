@@ -1,12 +1,23 @@
 # CI: unified build interface + secret scan on GitHub's free hosted runners;
 # main also publishes the RPM-carrier artifact image to the org registry
 # ($KLN_REGISTRY contract, default ghcr.io/<owner>).
+#
+# The kernel the payload is built against is chosen by the kernel-devel image
+# tag: workflow_dispatch may pass kver explicitly, otherwise the newest
+# published kleinia-kernel-devel tag is used. The staged kernel-bits carry
+# vmlinux.h + patched libbpf + the kver stamp, which is what the build
+# scripts validate and what names the k<kver> artifact tag.
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      kver:
+        description: 'kleinia-kernel-devel tag to build against (x.y.z-kleinia[.<seq>]); empty = newest published'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -30,28 +41,75 @@ jobs:
       - name: Install build dependencies
         # clang-22: the scx subset's cid-form members need clang >= 22 for
         # the BPF side; ubuntu's stock clang is older. rustup ships a
-        # current stable rustc (lock requires >= 1.91).
+        # current stable rustc (the scx pin needs >= 1.91). skopeo lists the
+        # kernel-devel tags; podman stages the kernel-bits (both preinstalled
+        # on ubuntu-latest, skopeo is installed here to pin the assumption).
         run: |
           set -eu
           sudo apt-get update
-          sudo apt-get install -y cmake bpftool libbpf-dev libelf-dev zlib1g-dev libzstd-dev pkg-config
+          sudo apt-get install -y cmake bpftool libbpf-dev libelf-dev zlib1g-dev libzstd-dev pkg-config skopeo
           curl -fsSL https://apt.llvm.org/llvm.sh | sudo bash -s -- 22
           sudo ln -sf /usr/bin/clang-22 /usr/local/bin/clang
           clang --version | head -1
           rustc --version
-      - name: Stage kernel-bits from the kernel-devel artifact
-        # the bits carry vmlinux.h + patched libbpf (archive, headers) + the
-        # kver stamp; VERSIONS.lock pins the kernel version
+          skopeo --version
+      - name: Log in to the artifact registry
+        # Private packages need credentials to list and pull. pull_request
+        # runs from forks carry none and only work against a public registry.
+        env:
+          KLN_REGISTRY_USER: ${{ secrets.KLN_REGISTRY_USER }}
+          KLN_REGISTRY_PASSWORD: ${{ secrets.KLN_REGISTRY_PASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          reg="$KLN_REGISTRY"
+          opts=()
+          case "${reg%%/*}" in ghcr.io) ;; *) opts=(--tls-verify=false) ;; esac
+          user="${KLN_REGISTRY_USER:-}"; pass="${KLN_REGISTRY_PASSWORD:-}"
+          if [ -z "$user" ] || [ -z "$pass" ]; then
+            if [ "${reg%%/*}" = ghcr.io ] && [ -n "${GITHUB_TOKEN:-}" ]; then
+              user="${GITHUB_REPOSITORY_OWNER}"; pass="$GITHUB_TOKEN"
+            else
+              echo "no registry credentials: relying on anonymous access"
+              exit 0
+            fi
+          fi
+          echo "$pass" | podman login "${opts[@]}" "$reg" -u "$user" --password-stdin >/dev/null
+      - name: Resolve the kernel-devel tag
+        id: kver
+        # explicit kver input wins; otherwise pick the newest published tag:
+        # highest x.y.z-kleinia, and among rebuilds of that version the
+        # highest .<seq> suffix (the kernel workspace publishes <kver> and
+        # <kver>.<run-number>).
+        env:
+          KVER_INPUT: ${{ inputs.kver }}
         run: |
           set -euo pipefail
-          source packaging/lock.sh
-          KVER="$(lock_get kernel-bits kver)"
-          podman pull "$KLN_REGISTRY/kleinia-kernel-devel:$KVER"
-          cid="$(podman create "$KLN_REGISTRY/kleinia-kernel-devel:$KVER")"
+          tag="$KVER_INPUT"
+          if [ -z "$tag" ]; then
+            tag="$(skopeo list-tags "docker://$KLN_REGISTRY/kleinia-kernel-devel" \
+              | jq -r '.Tags[]' \
+              | grep -Ex '[0-9]+\.[0-9]+\.[0-9]+-kleinia(\.[0-9]+)?' \
+              | awk -F'[.-]' '{ printf "%06d%06d%06d %09d %s\n", $1, $2, $3, $5, $0 }' \
+              | sort | tail -1 | awk '{ print $3 }')"
+          fi
+          [ -n "$tag" ] || { echo "no kleinia-kernel-devel tag published in $KLN_REGISTRY"; exit 1; }
+          echo "building against kleinia-kernel-devel:$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Stage kernel-bits from the kernel-devel artifact
+        # the bits carry vmlinux.h + patched libbpf (archive, headers) + the
+        # kver stamp; packaging/kernel-bits.sh validates the stamp format
+        env:
+          TAG: ${{ steps.kver.outputs.tag }}
+        run: |
+          set -euo pipefail
+          podman pull "$KLN_REGISTRY/kleinia-kernel-devel:$TAG"
+          cid="$(podman create "$KLN_REGISTRY/kleinia-kernel-devel:$TAG")"
           mkdir -p build-out
+          rm -rf build-out/kernel-bits
           podman cp "$cid":/usr/src/kleinia-kernel-bits build-out/kernel-bits
           podman rm "$cid" >/dev/null
-          [ "$(cat build-out/kernel-bits/kver)" = "$KVER" ]
+          bash packaging/kernel-bits.sh check build-out/kernel-bits
       - name: just policies (scx subset + iox/cax loaders + kleinia-policies RPM)
         run: just policies build-out/kernel-bits
       - name: Smoke every shipped loader (--help prints usage)
@@ -69,7 +127,7 @@ jobs:
           done
           [ "$fail" = 0 ]
       - name: just test
-        run: just test
+        run: just test build-out/kernel-bits
       - name: Build RPM-carrier OCI artifact image
         # ubuntu-latest preinstalls podman (same assumption as kleinia-schedmgr)
         run: just policies-artifact build-out/kernel-bits
@@ -78,7 +136,7 @@ jobs:
           KLN_REGISTRY_USER: ${{ secrets.KLN_REGISTRY_USER }}
           KLN_REGISTRY_PASSWORD: ${{ secrets.KLN_REGISTRY_PASSWORD }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/push.sh
+        run: bash scripts/push.sh build-out/kernel-bits
       - name: Upload RPMs
         uses: actions/upload-artifact@v4
         with:

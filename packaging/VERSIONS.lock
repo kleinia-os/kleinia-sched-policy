@@ -1,6 +1,8 @@
 # Pinned sources for the policies artifact.
 # Bump policy: scx (upstream, CO-RE decoupled) bumps independently;
-# iox/cax are bound to kernel KVER and MUST be rebuilt when kernel-bits change.
+# iox/cax follow the kernel ABI, so they are rebuilt from whatever
+# kernel-bits are staged — the kernel version is not pinned in this file,
+# it lives in the kernel-bits kver stamp ([kernel-bits] below).
 
 [scx-upstream]
 repo    = https://github.com/sched-ext/scx
@@ -14,7 +16,7 @@ note    = v1.1.4 has no scxcli/scxtui/catalog.json (post-tag tooling); opt-in is
 
 [scx-agent]
 source  = in-tree scx_agent/
-note    = agent-aware sched_ext scheduler; depends on kernel agent-identity patch + kleinia vmlinux.h (committed in-tree); build via `just build`; sibling schedmgr (desktop policy manager, v2 spawn model) lives in its own repository and follows the same binary-as-interface delivery form
+note    = agent-aware sched_ext scheduler; the BPF side compiles against the kernel-bits vmlinux.h (no vmlinux.h is tracked here); build via `just build <kernel-bits>`; sibling schedmgr (desktop policy manager, v2 spawn model) lives in its own repository and follows the same binary-as-interface delivery form
 
 [iox-cax-policies]
 source  = in-tree loaders/
@@ -23,6 +25,13 @@ artifacts = iox_fifo iox_prio iox_none iox_mq_deadline iox_kyber iox_bfq iox_wed
             cax_fifo cax_mru cax_mglru cax_lhd cax_sampling cax_get_scan cax_s3fifo
 
 [kernel-bits]
-kver    = 7.2.11-kleinia
-source  = Kleinia kernel workspace for kver, via its kartifact.sh
-needs   = patched libbpf.a (kernel-bits may carry it; otherwise build it in the kernel tree: make -C <kernel-tree>/tools/lib/bpf — build-io.sh falls back to that)
+# kernel-bits are the kernel-devel artifact for the kernel the payload is
+# built against: vmlinux.h generated from that kernel's BTF, a patched libbpf
+# (archive + headers) and a kver stamp. The stamp holds the exact release
+# (x.y.z-kleinia) and is the single source of the kernel version here:
+# packaging/build-io.sh and packaging/build-policies.sh validate it,
+# scripts/push.sh derives the kernel-keyed tag k<kver> from it.
+source  = kleinia-kernel-devel OCI image, /usr/src/kleinia-kernel-bits
+needs   = patched libbpf.a + tools/include/uapi headers (kernel-bits carry
+          them; otherwise build them in the kernel tree:
+          make -C <kernel-tree>/tools/lib/bpf -j$(nproc))
